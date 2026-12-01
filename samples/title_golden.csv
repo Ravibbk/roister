@@ -1,0 +1,40 @@
+title,seniority,department,expected_fit,notes
+Chief Marketing Officer,c_suite,marketing,fit,Primary buyer title
+Chief Marketing Officer (CMO),c_suite,marketing,fit,Primary buyer with abbreviation
+Founder + CMO,founder,marketing,fit,Multi-title with + including CMO
+President and CMO,c_suite,marketing,fit,Combined executive CMO title
+Co-Founder, COO and CMO,founder,general_management,fit,Multi-role executive including CMO
+Fractional CMO,c_suite,marketing,fit,Executive marketing leader owning CMO function
+Director of Sales,director,sales,fit,Primary buyer title
+Director of Enterprise Sales,director,sales,fit,Sales leadership variant
+Director of Inside Sales,director,sales,fit,Sales leadership variant
+Director of Institutional Sales and Marketing,director,sales,fit,Sales and marketing leadership
+Director of Sales Marketing,director,sales,fit,Sales marketing director
+Director of Sales (Asia Pacific),director,sales,fit,Region suffix variant
+Director of Sales - NJ,director,sales,fit,State suffix variant
+Director of Sales, North America,director,sales,fit,Region suffix with comma
+Associate Director of Sales - ADSB Data,director,sales,fit,Level prefix + domain suffix
+Sales Manager,manager,sales,fit,Secondary buyer title
+Regional Sales Manager,manager,sales,fit,Geographic qualifier
+National Sales Manager,manager,sales,fit,Geographic qualifier
+Territory Sales Manager,manager,sales,fit,Territory qualifier
+Inside Sales Manager,manager,sales,fit,Function qualifier
+Senior Sales Manager,manager,sales,fit,Seniority qualifier
+Commercial Sales Manager,manager,sales,fit,Segment qualifier
+Global Sales Manager,manager,sales,fit,Geographic qualifier
+Technical Sales Manager,manager,sales,fit,Technical sales manager
+IT Sales Manager,manager,sales,fit,IT sales manager
+SALES MANAGER MEXICO,manager,sales,fit,All-caps with country suffix
+VP of Strategy,vp,business_development,fit,Secondary buyer title
+VP of Business Strategy,vp,business_development,fit,Business strategy VP
+VP Corporate Strategy & Chief of Staff,vp,business_development,fit,Corporate strategy VP
+Vice President of Growth and Strategy,vp,business_development,fit,Growth and strategy VP
+Director of Sales Operations,director,sales,fit,Borderline sales leadership
+Director of Sales Engineering,director,sales,fit,Borderline sales leadership
+Vice President of Data Strategy,vp,engineering_technical,no_fit,Strategy of non-sales technical function
+Vice President of Client Strategy,vp,sales,no_fit,Client strategy delivery role
+Vice President of Carrier Strategy,vp,consulting,no_fit,Carrier strategy non-sales function
+CMO Advisor,c_suite,consulting,no_fit,External advisor not decision-maker
+Account Executive | Pre-Sales Manager,manager,sales,no_fit,Individual contributor / pre-sales
+Bench sales Manager/Recruitment Manager,manager,human_resources,no_fit,Staffing/recruiting bench sales
+Engineering Manager,,,no_fit,Non-sales/marketing/strategy engineering role
