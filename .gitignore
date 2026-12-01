@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js
+.next/
+out/
+build/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Generated large synthetic CSVs (keep small sample CSVs committed)
+samples/synthetic_*.csv
+samples/*_10k.csv
+samples/*_30k.csv
+samples/*_100k.csv
+samples/large_*.csv
+
+# Logs & OS
+npm-debug.log*
+yarn-debug.log*
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+next-env.d.ts
+coverage/
