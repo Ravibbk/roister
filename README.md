@@ -90,6 +90,58 @@ flowchart LR
 - **30k Stage Timings**: Clean `64.4s` | Prompt Gen `12.9s` | Company Fit `273.6s` (incl. 503 retries & Pause/Resume test) | Title Fit `15.6s` | Finalize & Post-Fit `26.5s`.
 - **Title Golden Eval (`npm run eval:titles` on `samples/title_golden.csv`)**: **39 / 39 (`100.0%`)** agreement using `gemini-3.5-flash-lite`.
 
+## UI Walkthrough (Screenshots)
+
+### 1. Campaigns Dashboard
+
+Shows all campaigns with lead counts, status badges (`Completed`, `Processing`, `Paused`, `Failed`, `Draft`), created dates, and quick row actions.
+
+![Campaigns Dashboard](docs/screenshots/01-campaigns-dashboard.png)
+
+### 2. Create Campaign & Chunked Upload
+
+Upload the Leads CSV (parsed in a browser Web Worker and streamed in chunks) alongside the ICP PDF.
+
+![Create Campaign Form](docs/screenshots/02-create-campaign.png)
+
+![Uploading Leads CSV and Extracting ICP PDF](docs/screenshots/03-create-uploading.png)
+
+### 3. Live Processing Stepper
+
+Tracks progress across the 5 stages (`Import`, `Clean`, `Company Fit`, `Title Fit`, `Finalize`) with monotonic percentage, live counters (`Leads Imported`, `After Cleaning`, `Companies Scored`, `Titles Scored`), and **Pause** / **Stop** controls.
+
+![Live Processing Stepper](docs/screenshots/04-processing-progress.png)
+
+### 4. Campaign Overview & Processing Breakdown
+
+Summarizes total imported leads, surviving leads after preprocessing, fit counts, post-fit drops, qualification rate, and a full reconciled breakdown.
+
+![Campaign Overview and Breakdown](docs/screenshots/05-campaign-overview.png)
+
+### 5. ICP Prompts (Editable & Versioned)
+
+Displays generated **Company-Fit** and **Title-Fit** prompts with character count, copy button, editing, restore generated, version labels, and **Re-run fit with these prompts**.
+
+![Prompts Tab](docs/screenshots/06-prompts-tab.jpg)
+
+### 6. Uploaded Files, Import Errors & Extracted ICP Text
+
+Download links for the uploaded CSV, ICP PDF, and any CSV parsing errors, plus the extracted ICP text used for prompt generation.
+
+![Files Tab](docs/screenshots/07-files-tab.jpg)
+
+### 7. Leads Results Table & Export CSV
+
+Server-side keyset pagination with `Company Fit`, `Title Fit`, and `Status` filters, search, expandable lead reasons/metadata, row selection, and streaming **Export CSV**.
+
+![Leads Results Table](docs/screenshots/08-leads-table.png)
+
+### 8. Settings & Health
+
+Displays live PostgreSQL (Neon) connection status, LLM provider/model, batch sizes, concurrency, and per-campaign row limit.
+
+![Settings and Connection Health](docs/screenshots/09-settings-health.png)
+
 ## Assumptions & Trade-Offs
 
 - **Target Segment Scope**: The ICP v5 PDF lists general segments alongside a dedicated `Market Research & Consulting Firms` section. Generated prompts target that specific segment block by default, and operators can edit prompts in the UI to widen scope.
