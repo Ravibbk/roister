@@ -93,12 +93,31 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       .orderBy(desc(processingErrors.createdAt))
       .limit(25);
 
+    const evalPromptRes = await pool.query<{
+      company_version: number | null;
+      title_version: number | null;
+    }>(
+      `
+      SELECT
+        MAX(company_fit_prompt_version)::int AS company_version,
+        MAX(title_fit_prompt_version)::int AS title_version
+      FROM leads
+      WHERE campaign_id = $1
+        AND (company_fit_prompt_version IS NOT NULL OR title_fit_prompt_version IS NOT NULL)
+      `,
+      [id],
+    );
+
     return NextResponse.json({
       campaign,
       stats: stats ?? null,
       icpDocument: icpDoc ?? null,
       files,
       prompts,
+      evaluatedPromptVersions: {
+        companyFit: evalPromptRes.rows[0]?.company_version ?? null,
+        titleFit: evalPromptRes.rows[0]?.title_version ?? null,
+      },
       batchProgress: batchCountsRes.rows,
       recentProcessingErrors,
     });

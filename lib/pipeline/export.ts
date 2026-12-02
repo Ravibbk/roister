@@ -30,7 +30,9 @@ export const EXPORT_COLUMNS = [
 export function buildLeadsWhereSql(
   campaignId: string,
   filter: ExportFilter,
+  options?: { defaultQualified?: boolean },
 ): { whereSql: string; values: unknown[] } {
+  const defaultQualified = options?.defaultQualified ?? true;
   const clauses: string[] = ["l.campaign_id = $1"];
   const values: unknown[] = [campaignId];
 
@@ -38,12 +40,17 @@ export function buildLeadsWhereSql(
     values.push(filter.selectedIds);
     clauses.push(`l.id = ANY($${values.length}::uuid[])`);
   } else {
-    if (filter.companyFit && filter.companyFit !== "all") {
+    const hasCompanyFit = Boolean(filter.companyFit && filter.companyFit !== "all");
+    const hasTitleFit = Boolean(filter.titleFit && filter.titleFit !== "all");
+    const hasStatus = Boolean(filter.statusFilter && filter.statusFilter !== "all");
+    const hasSearch = Boolean(filter.search && filter.search.trim());
+
+    if (hasCompanyFit && filter.companyFit) {
       values.push(filter.companyFit);
       clauses.push(`l.company_fit = $${values.length}`);
     }
 
-    if (filter.titleFit && filter.titleFit !== "all") {
+    if (hasTitleFit && filter.titleFit) {
       if (filter.titleFit === "not_evaluated") {
         clauses.push(`l.title_fit IS NULL`);
       } else {
@@ -52,7 +59,7 @@ export function buildLeadsWhereSql(
       }
     }
 
-    if (filter.statusFilter && filter.statusFilter !== "all") {
+    if (hasStatus && filter.statusFilter) {
       if (filter.statusFilter === "qualified" || filter.statusFilter === "disqualified") {
         values.push(filter.statusFilter);
         clauses.push(`l.status = $${values.length}`);
@@ -62,12 +69,12 @@ export function buildLeadsWhereSql(
         values.push(filter.statusFilter);
         clauses.push(`l.drop_reason = $${values.length}`);
       }
-    } else if (!filter.companyFit && !filter.titleFit && !filter.search) {
-      // Default export contains qualified leads only
+    } else if (defaultQualified && !hasCompanyFit && !hasTitleFit && !hasSearch) {
+      // Default export contains qualified leads only when no specific filter is active
       clauses.push(`l.status = 'qualified'`);
     }
 
-    if (filter.search && filter.search.trim()) {
+    if (hasSearch && filter.search) {
       values.push(`%${filter.search.trim()}%`);
       const p = `$${values.length}`;
       clauses.push(

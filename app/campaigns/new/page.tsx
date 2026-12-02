@@ -11,7 +11,8 @@ import {
   validateRequiredColumns,
 } from "@/lib/clean/csv-columns";
 
-const CHUNK_SIZE = 2000;
+const CHUNK_SIZE = 1500;
+const MAX_CHUNK_JSON_BYTES = 2_500_000;
 const SOFT_ROW_WARNING = 30000;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
@@ -37,6 +38,7 @@ function parseCsvFileInWorker(file: File): Promise<ParsedCsvPayload> {
       header: true,
       worker: true,
       skipEmptyLines: true,
+      delimitersToGuess: [",", ";", "\t", "|"],
       transformHeader: (h) => h.replace(/^\uFEFF/, "").trim(),
       chunk: (results, parser) => {
         if (!headersChecked) {
@@ -191,14 +193,24 @@ export default function CreateCampaignPage() {
       const parsed = await parseCsvFileInWorker(csvFile);
 
       const totalRows = parsed.rows.length;
-      const totalChunks = Math.max(1, Math.ceil(totalRows / CHUNK_SIZE));
+      let cursorIdx = 0;
+      let chunkIndex = 0;
 
-      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
-        const start = chunkIndex * CHUNK_SIZE;
-        const end = start + CHUNK_SIZE;
-        const rowSlice = parsed.rows.slice(start, end);
+      while (cursorIdx < totalRows || chunkIndex === 0) {
+        const rowSlice: ParsedCsvPayload["rows"] = [];
+        let approxBytes = 0;
+        while (cursorIdx < totalRows && rowSlice.length < CHUNK_SIZE) {
+          const row = parsed.rows[cursorIdx]!;
+          const rowBytes = JSON.stringify(row).length;
+          if (rowSlice.length > 0 && approxBytes + rowBytes > MAX_CHUNK_JSON_BYTES) {
+            break;
+          }
+          rowSlice.push(row);
+          approxBytes += rowBytes;
+          cursorIdx++;
+        }
+
         const errorSlice = chunkIndex === 0 ? parsed.errors : [];
-
         const res = await fetch(`/api/campaigns/${campaignId}/import`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -214,12 +226,14 @@ export default function CreateCampaignPage() {
           throw new Error(chunkJson.error || `Failed uploading chunk ${chunkIndex + 1}.`);
         }
 
-        const uploaded = Math.min(totalRows, (chunkIndex + 1) * CHUNK_SIZE);
-        const pct = 15 + Math.round(((chunkIndex + 1) / totalChunks) * 80);
+        chunkIndex++;
+        const pct = totalRows > 0 ? 15 + Math.round((cursorIdx / totalRows) * 80) : 95;
         setUploadProgress({
-          label: `Uploading leads (${uploaded.toLocaleString()} / ${totalRows.toLocaleString()})...`,
+          label: `Uploading leads (${cursorIdx.toLocaleString()} / ${totalRows.toLocaleString()})...`,
           percent: pct,
         });
+
+        if (cursorIdx >= totalRows) break;
       }
 
       setUploadProgress({ label: "Starting pipeline...", percent: 98 });

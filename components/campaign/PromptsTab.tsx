@@ -176,10 +176,12 @@ function PromptCard({
 export function PromptsTab({
   campaign,
   prompts,
+  evaluatedPromptVersions,
   onRefresh,
 }: {
   campaign: CampaignDetail;
   prompts: PromptVersionData[];
+  evaluatedPromptVersions?: { companyFit: number | null; titleFit: number | null };
   onRefresh: () => Promise<void>;
 }) {
   const [rerunning, setRerunning] = useState(false);
@@ -227,14 +229,35 @@ export function PromptsTab({
     }
   };
 
+  const evalCo = evaluatedPromptVersions?.companyFit ?? null;
+  const evalTitle = evaluatedPromptVersions?.titleFit ?? null;
+  const pendingRerun =
+    (evalCo !== null &&
+      campaign.activeCompanyPromptVersion !== null &&
+      evalCo !== campaign.activeCompanyPromptVersion) ||
+    (evalTitle !== null &&
+      campaign.activeTitlePromptVersion !== null &&
+      evalTitle !== campaign.activeTitlePromptVersion);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4">
-        <div className="text-xs text-slate-600 space-y-0.5">
+        <div className="text-xs text-slate-600 space-y-1">
           <p className="font-medium text-slate-900">
             Active Prompt Versions: Company Fit v{campaign.activeCompanyPromptVersion ?? "—"} •
             Title Fit v{campaign.activeTitlePromptVersion ?? "—"}
           </p>
+          {(evalCo !== null || evalTitle !== null) && (
+            <p className="text-slate-600">
+              Current results produced by: Company Fit v{evalCo ?? "—"} • Title Fit v
+              {evalTitle ?? "—"}
+              {pendingRerun && (
+                <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
+                  Edited prompt pending re-run
+                </span>
+              )}
+            </p>
+          )}
           {campaign.icpSettings && (
             <p>
               Deterministic gates: {campaign.icpSettings.headcountMin}–

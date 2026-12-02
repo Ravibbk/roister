@@ -10,7 +10,7 @@ import {
 import { FakeLlmClient } from "@/lib/llm/client";
 import { fitBatchResponseSchema } from "@/lib/llm/types";
 import { hasCompanyEnrichment } from "@/lib/pipeline/keys";
-import { serializeCsvRows } from "@/lib/pipeline/export";
+import { buildLeadsWhereSql, EXPORT_COLUMNS, serializeCsvRows } from "@/lib/pipeline/export";
 
 interface FixtureLead {
   rowNumber: number;
@@ -405,5 +405,48 @@ describe("fixture pipeline integration and batch recovery", () => {
     expect(batches.map((b) => b.status)).toEqual(["completed", "completed", "completed"]);
     expect(executionLog).toEqual([0, 1, 2, 2]);
     expect(cache.size).toBe(3);
+  });
+
+  it("defaults CSV export to qualified leads when UI sends 'all' filters, while preserving selected/filtered exports", () => {
+    expect(EXPORT_COLUMNS).toEqual([
+      "email",
+      "first_name",
+      "last_name",
+      "job_title",
+      "company",
+      "company_website",
+      "country",
+      "company_fit",
+      "company_fit_reason",
+      "title_fit",
+      "title_fit_reason",
+      "email_verification",
+      "linkedin",
+      "campaign",
+      "prompt_version",
+    ]);
+
+    const defaultExport = buildLeadsWhereSql("camp-1", {
+      companyFit: "all",
+      titleFit: "all",
+      statusFilter: "all",
+      search: "",
+    });
+    expect(defaultExport.whereSql).toContain("l.status = 'qualified'");
+
+    const filteredExport = buildLeadsWhereSql("camp-1", {
+      companyFit: "no_fit",
+      titleFit: "all",
+      statusFilter: "all",
+    });
+    expect(filteredExport.whereSql).toContain("l.company_fit = $2");
+    expect(filteredExport.whereSql).not.toContain("l.status = 'qualified'");
+
+    const tableBrowse = buildLeadsWhereSql(
+      "camp-1",
+      { companyFit: "all", titleFit: "all", statusFilter: "all" },
+      { defaultQualified: false },
+    );
+    expect(tableBrowse.whereSql).toBe("l.campaign_id = $1");
   });
 });

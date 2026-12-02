@@ -84,6 +84,10 @@ export interface CampaignDetailResponse {
   } | null;
   files: CampaignFileData[];
   prompts: PromptVersionData[];
+  evaluatedPromptVersions: {
+    companyFit: number | null;
+    titleFit: number | null;
+  };
   batchProgress: BatchProgressItem[];
   recentProcessingErrors: Array<{
     id: string;

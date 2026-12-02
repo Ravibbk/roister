@@ -223,7 +223,12 @@ export default function CampaignDetailPage() {
 
       {tab === "overview" && <OverviewTab campaign={campaign} stats={stats} />}
       {tab === "prompts" && (
-        <PromptsTab campaign={campaign} prompts={data.prompts} onRefresh={fetchCampaign} />
+        <PromptsTab
+          campaign={campaign}
+          prompts={data.prompts}
+          evaluatedPromptVersions={data.evaluatedPromptVersions}
+          onRefresh={fetchCampaign}
+        />
       )}
       {tab === "files" && <FilesTab data={data} />}
       {tab === "leads" && <LeadsTab campaignId={campaign.id} />}

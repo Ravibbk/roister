@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Search } from "lucide-react";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { FitBadge } from "@/components/StatusBadge";
 
 interface LeadRow {
@@ -66,14 +66,20 @@ export function LeadsTab({ campaignId }: { campaignId: string }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const cursorByPageRef = useRef<Map<number, number>>(new Map());
+
+  const resetPaging = useCallback(() => {
+    cursorByPageRef.current.clear();
+    setPage(1);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => {
       setDebouncedSearch(search);
-      setPage(1);
+      resetPaging();
     }, 250);
     return () => clearTimeout(t);
-  }, [search]);
+  }, [search, resetPaging]);
 
   const fetchLeads = useCallback(async () => {
     setLoading(true);
@@ -88,6 +94,12 @@ export function LeadsTab({ campaignId }: { campaignId: string }) {
         sortBy,
         sortDir,
       });
+
+      const prevCursor = page > 1 ? cursorByPageRef.current.get(page - 1) : undefined;
+      if (sortBy === "row_number" && sortDir === "asc" && prevCursor !== undefined) {
+        qs.set("cursor", String(prevCursor));
+      }
+
       const res = await fetch(`/api/campaigns/${campaignId}/leads?${qs.toString()}`, {
         cache: "no-store",
       });
@@ -95,12 +107,16 @@ export function LeadsTab({ campaignId }: { campaignId: string }) {
         leads?: LeadRow[];
         total?: number;
         totalPages?: number;
+        nextCursor?: number | null;
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "Failed to load leads");
       setLeads(data.leads ?? []);
       setTotal(data.total ?? 0);
       setTotalPages(data.totalPages ?? 1);
+      if (typeof data.nextCursor === "number") {
+        cursorByPageRef.current.set(page, data.nextCursor);
+      }
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load leads");
@@ -120,7 +136,7 @@ export function LeadsTab({ campaignId }: { campaignId: string }) {
       setSortBy(col);
       setSortDir("asc");
     }
-    setPage(1);
+    resetPaging();
   };
 
   const allPageSelected = leads.length > 0 && leads.every((l) => selectedIds.has(l.id));
@@ -179,7 +195,7 @@ export function LeadsTab({ campaignId }: { campaignId: string }) {
             value={companyFit}
             onChange={(e) => {
               setCompanyFit(e.target.value);
-              setPage(1);
+              resetPaging();
             }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-blue-600 focus:outline-none"
           >
@@ -193,7 +209,7 @@ export function LeadsTab({ campaignId }: { campaignId: string }) {
             value={titleFit}
             onChange={(e) => {
               setTitleFit(e.target.value);
-              setPage(1);
+              resetPaging();
             }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-blue-600 focus:outline-none"
           >
@@ -208,7 +224,7 @@ export function LeadsTab({ campaignId }: { campaignId: string }) {
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
-              setPage(1);
+              resetPaging();
             }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-blue-600 focus:outline-none"
           >
@@ -240,6 +256,7 @@ export function LeadsTab({ campaignId }: { campaignId: string }) {
           type="button"
           disabled={exporting || total === 0}
           onClick={() => void handleExport()}
+          title="Exports qualified leads by default, or the active filter / selected rows."
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
         >
           <Download className="h-4 w-4" />

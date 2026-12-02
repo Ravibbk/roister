@@ -52,7 +52,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const values: unknown[] = [id];
 
     if (hasFilters) {
-      const built = buildLeadsWhereSql(id, filterObj);
+      const built = buildLeadsWhereSql(id, filterObj, { defaultQualified: false });
       clauses.length = 0;
       clauses.push(built.whereSql);
       values.length = 0;
