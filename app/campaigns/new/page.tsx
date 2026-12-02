@@ -39,7 +39,6 @@ function parseCsvFileInWorker(file: File): Promise<ParsedCsvPayload> {
       worker: true,
       skipEmptyLines: true,
       delimitersToGuess: [",", ";", "\t", "|"],
-      transformHeader: (h) => h.replace(/^\uFEFF/, "").trim(),
       chunk: (results, parser) => {
         if (!headersChecked) {
           headersChecked = true;
@@ -172,7 +171,10 @@ export default function CreateCampaignPage() {
     setValidationError(null);
 
     try {
-      setUploadProgress({ label: "Extracting ICP PDF and creating campaign...", percent: 5 });
+      setUploadProgress({ label: "Parsing leads CSV in browser...", percent: 8 });
+      const parsed = await parseCsvFileInWorker(csvFile);
+
+      setUploadProgress({ label: "Extracting ICP PDF and creating campaign...", percent: 15 });
 
       const formData = new FormData();
       formData.append("name", name.trim());
@@ -188,9 +190,6 @@ export default function CreateCampaignPage() {
       }
 
       const campaignId = createData.id;
-
-      setUploadProgress({ label: "Parsing leads CSV in browser...", percent: 15 });
-      const parsed = await parseCsvFileInWorker(csvFile);
 
       const totalRows = parsed.rows.length;
       let cursorIdx = 0;

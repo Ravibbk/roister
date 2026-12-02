@@ -51,21 +51,26 @@ export default function CampaignDetailPage() {
   useEffect(() => {
     if (!activeProcessing) return;
 
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      void fetchCampaign();
-
-      // Safety nudge to worker if no update in >6 seconds
+    const kickWorkerIfNeeded = () => {
       const updatedMs = data?.campaign.updatedAt ? new Date(data.campaign.updatedAt).getTime() : 0;
       const now = Date.now();
-      if (now - updatedMs > 6000 && now - lastWorkerKickRef.current > 6000) {
+      const stallThresholdMs = status === "UPLOADED" ? 1500 : 4000;
+      if (now - updatedMs > stallThresholdMs && now - lastWorkerKickRef.current > 4000) {
         lastWorkerKickRef.current = now;
         void fetch(`/api/campaigns/${campaignId}/worker`, { method: "POST" });
       }
+    };
+
+    kickWorkerIfNeeded();
+
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void fetchCampaign();
+      kickWorkerIfNeeded();
     }, 2000);
 
     return () => clearInterval(timer);
-  }, [activeProcessing, campaignId, data?.campaign.updatedAt, fetchCampaign]);
+  }, [activeProcessing, status, campaignId, data?.campaign.updatedAt, fetchCampaign]);
 
   const sendControl = async (action: "pause" | "resume" | "stop" | "retry_failed") => {
     setActionBusy(true);
