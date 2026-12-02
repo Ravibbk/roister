@@ -3,7 +3,7 @@ Chief Marketing Officer,c_suite,marketing,fit,Primary buyer title
 Chief Marketing Officer (CMO),c_suite,marketing,fit,Primary buyer with abbreviation
 Founder + CMO,founder,marketing,fit,Multi-title with + including CMO
 President and CMO,c_suite,marketing,fit,Combined executive CMO title
-Co-Founder, COO and CMO,founder,general_management,fit,Multi-role executive including CMO
+"Co-Founder, COO and CMO",founder,general_management,fit,Multi-role executive including CMO
 Fractional CMO,c_suite,marketing,fit,Executive marketing leader owning CMO function
 Director of Sales,director,sales,fit,Primary buyer title
 Director of Enterprise Sales,director,sales,fit,Sales leadership variant
@@ -12,7 +12,7 @@ Director of Institutional Sales and Marketing,director,sales,fit,Sales and marke
 Director of Sales Marketing,director,sales,fit,Sales marketing director
 Director of Sales (Asia Pacific),director,sales,fit,Region suffix variant
 Director of Sales - NJ,director,sales,fit,State suffix variant
-Director of Sales, North America,director,sales,fit,Region suffix with comma
+"Director of Sales, North America",director,sales,fit,Region suffix with comma
 Associate Director of Sales - ADSB Data,director,sales,fit,Level prefix + domain suffix
 Sales Manager,manager,sales,fit,Secondary buyer title
 Regional Sales Manager,manager,sales,fit,Geographic qualifier

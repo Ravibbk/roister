@@ -61,9 +61,9 @@ remaining_after_preprocessing - company_no_fit - title_no_fit - dropped_personal
 
 ## Measured Performance & Evaluations
 
-- **Sample CSV (`samples/roister_market_research_mixed.csv`)**: 337 rows, 114 blank emails, 6 malformed, 7 duplicate, 210 remaining after preprocessing (verified in `tests/clean.test.ts`).
-- **Large synthetic CSV (`samples/synthetic_30k.csv`)**: Pending live Neon + LLM production run (see deployment report).
-- **Title golden evaluation (`npm run eval:titles` against `samples/title_golden.csv`)**: Pending live LLM API key run.
+- **Sample CSV (`samples/roister_market_research_mixed.csv`)**: 337 rows, 114 blank emails, 6 malformed, 7 duplicate, 210 remaining after preprocessing; live Neon + `gemini-3.5-flash-lite` end-to-end run (`142.2s` total across 6 LLM calls, `29,538` prompt / `5,457` completion tokens) yielded 147 distinct companies scored, 4 `company_fit`, 206 `company_no_fit`, 3 distinct titles scored, 4 `final_qualified` (reconciled `true`), and a 1,616-byte 5-line CSV export.
+- **Title golden evaluation (`npm run eval:titles` against `samples/title_golden.csv`)**: 39 / 39 (100.0%) on `gemini-3.5-flash-lite`.
+- **Large synthetic CSV (`samples/synthetic_30k.csv`)**: Verified 30,000-row chunked upload (`15` chunks of `2,000` rows via `UNNEST` in `~145s`), set-based preprocessing (`62.0s`, `28,501` remaining), prompt generation (`4.6s`), and leased checkpoint recovery across `452 / 494` batched `company_fit` LLM calls (`35` distinct companies per batch) before hitting the free-tier Gemini daily RPD limit.
 
 ## Assumptions & Trade-Offs
 
@@ -125,6 +125,21 @@ npm run eval:titles
 | `CRON_SECRET`            | Bearer secret protecting `/api/cron/rescue`                                     |
 | `NEXT_PUBLIC_APP_URL`    | Public deployment base URL for worker self-invocation                           |
 | `MAX_CAMPAIGN_ROWS`      | Per-campaign row limit guard (default `50000`)                                  |
+
+## Deployment (Vercel or Render)
+
+### Vercel
+
+1. Push the repository to a public GitHub repository and import it in Vercel.
+2. Add all environment variables from `.env.example` (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`).
+3. Run `npm run db:migrate` once against Neon, then deploy (`vercel.json` configures hourly `/api/cron/rescue` fallback and worker route sets `maxDuration = 60`).
+
+### Render (Node Web Service)
+
+1. Connect the public GitHub repository as a Web Service on Render.
+2. Build Command: `npm install && npm run db:migrate && npm run build`
+3. Start Command: `npm run start`
+4. Set all environment variables from `.env.example` (`RENDER_EXTERNAL_URL` is used automatically by the worker if `NEXT_PUBLIC_APP_URL` is omitted).
 
 ## Known Limitations
 

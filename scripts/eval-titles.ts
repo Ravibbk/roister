@@ -3,19 +3,16 @@ import path from "node:path";
 import Papa from "papaparse";
 import { createLlmClient } from "@/lib/llm/client";
 import { fitBatchResponseSchema } from "@/lib/llm/types";
+import { extractIcpPdfText } from "@/lib/pipeline/pdf";
 import { buildPromptGenerationUserMessage, generatedPromptsSchema } from "@/lib/prompts/meta";
 
 async function main() {
   const goldenPath = path.resolve(process.cwd(), "samples/title_golden.csv");
-  const icpSampleText = `Roister Ideal Customer Profile v5
-Segment: Market Research & Consulting Firms
-INDUSTRY: Professional Services
-NICHE: Consulting
-SUB-NICHE: Market Research & Consulting
-HEADCOUNT: 51-100, 101-200
-TARGET LOCATION: North America, Europe
-PRIMARY BUYER TITLES: Chief Marketing Officer, Director of Sales
-SECONDARY BUYER TITLES: VP of Strategy, Sales Manager`;
+  const icpPdfPath = path.resolve(
+    process.cwd(),
+    "samples/Roister_ICP_v5_market_research_segment.pdf",
+  );
+  const icpSampleText = await extractIcpPdfText(fs.readFileSync(icpPdfPath), "Roister_ICP_v5.pdf");
 
   const rawCsv = fs.readFileSync(goldenPath, "utf8");
   const parsed = Papa.parse<{
