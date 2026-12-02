@@ -13,10 +13,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
     "db:push": "drizzle-kit push",
     "gen:large": "tsx scripts/gen-large.ts",
-    "eval:titles": "tsx scripts/eval-titles.ts"
+    "eval:titles": "tsx --env-file=.env scripts/eval-titles.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.41.0",
