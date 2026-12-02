@@ -1,7 +1,8 @@
-# Roister Lead List Qualification
+# Roister Lead List Qualification        :  Live Link: https://roister.onrender.com
+
 
 We built a full-stack TypeScript web app that cleans and qualifies B2B lead lists against an Ideal Customer Profile (ICP) PDF. You upload a leads CSV and an ICP PDF, the app extracts targeting rules, scores companies and job titles in batches, runs email/domain/name checks, tracks every drop reason, and streams the final qualified list back out as a CSV.
-Live Link: https://roister.onrender.com
+
 ## System Architecture
 
 ```mermaid
