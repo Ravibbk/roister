@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import pLimit from "p-limit";
 import { getConfig } from "@/lib/config";
-import { getDb, getPool } from "@/lib/db";
+import { getDb, getPool, isTransientDbError, withDbRetry } from "@/lib/db";
 import { campaigns, processingBatches, promptVersions } from "@/lib/db/schema";
 import { createLlmClient } from "@/lib/llm/client";
 import type { LlmClient } from "@/lib/llm/types";
@@ -27,8 +27,9 @@ export interface WorkerTickResult {
 
 async function recordStageTiming(campaignId: string, stage: string, deltaMs: number) {
   const pool = getPool();
-  await pool.query(
-    `
+  await withDbRetry(() =>
+    pool.query(
+      `
     UPDATE campaigns
     SET stage_timings = jsonb_set(
       COALESCE(stage_timings, '{}'::jsonb),
@@ -38,7 +39,8 @@ async function recordStageTiming(campaignId: string, stage: string, deltaMs: num
     updated_at = NOW()
     WHERE id = $1
     `,
-    [campaignId, stage, Math.max(0, Math.round(deltaMs))],
+      [campaignId, stage, Math.max(0, Math.round(deltaMs))],
+    ),
   );
 }
 
@@ -48,8 +50,9 @@ async function acquireStageLease(
   workerId: string,
 ): Promise<boolean> {
   const pool = getPool();
-  const { rows } = await pool.query<{ id: string }>(
-    `
+  const { rows } = await withDbRetry(() =>
+    pool.query<{ id: string }>(
+      `
     INSERT INTO processing_jobs (campaign_id, stage, status, locked_by, locked_until, updated_at)
     VALUES ($1, $2, 'running', $3, NOW() + INTERVAL '50 seconds', NOW())
     ON CONFLICT (campaign_id) DO UPDATE
@@ -63,16 +66,19 @@ async function acquireStageLease(
        OR processing_jobs.locked_until < NOW()
     RETURNING id
     `,
-    [campaignId, stage, workerId],
+      [campaignId, stage, workerId],
+    ),
   );
   return rows.length > 0;
 }
 
 async function releaseStageLease(campaignId: string, workerId: string): Promise<void> {
   const pool = getPool();
-  await pool.query(
-    `UPDATE processing_jobs SET locked_until = NULL, locked_by = NULL, updated_at = NOW() WHERE campaign_id = $1 AND locked_by = $2`,
-    [campaignId, workerId],
+  await withDbRetry(() =>
+    pool.query(
+      `UPDATE processing_jobs SET locked_until = NULL, locked_by = NULL, updated_at = NOW() WHERE campaign_id = $1 AND locked_by = $2`,
+      [campaignId, workerId],
+    ),
   );
 }
 
@@ -82,12 +88,13 @@ async function claimNextBatch(
   workerId: string,
 ): Promise<{ id: string; batchIndex: number; itemKeys: string[] } | null> {
   const pool = getPool();
-  const { rows } = await pool.query<{
-    id: string;
-    batch_index: number;
-    item_keys: string[];
-  }>(
-    `
+  const { rows } = await withDbRetry(() =>
+    pool.query<{
+      id: string;
+      batch_index: number;
+      item_keys: string[];
+    }>(
+      `
     WITH candidate AS (
       SELECT id
       FROM processing_batches
@@ -112,7 +119,8 @@ async function claimNextBatch(
     WHERE pb.id = c.id
     RETURNING pb.id, pb.batch_index, pb.item_keys
     `,
-    [campaignId, stage, workerId, String(BATCH_LEASE_SECONDS)],
+      [campaignId, stage, workerId, String(BATCH_LEASE_SECONDS)],
+    ),
   );
 
   const row = rows[0];
@@ -120,20 +128,58 @@ async function claimNextBatch(
   return { id: row.id, batchIndex: row.batch_index, itemKeys: row.item_keys };
 }
 
+async function runTrackedFitBatch(batchId: string, execute: () => Promise<unknown>): Promise<void> {
+  const db = getDb();
+  try {
+    await execute();
+    await withDbRetry(() =>
+      db
+        .update(processingBatches)
+        .set({ status: "completed", lockedUntil: null, updatedAt: new Date() })
+        .where(eq(processingBatches.id, batchId)),
+    );
+  } catch (err) {
+    if (isTransientDbError(err)) {
+      // Release transient socket-error batches back to pending so the next tick retries cleanly.
+      await withDbRetry(() =>
+        db
+          .update(processingBatches)
+          .set({ status: "pending", lockedUntil: null, updatedAt: new Date() })
+          .where(eq(processingBatches.id, batchId)),
+      ).catch(() => undefined);
+    } else {
+      await withDbRetry(() =>
+        db
+          .update(processingBatches)
+          .set({
+            status: "failed",
+            lockedUntil: null,
+            lastError: err instanceof Error ? err.message : String(err),
+            updatedAt: new Date(),
+          })
+          .where(eq(processingBatches.id, batchId)),
+      ).catch(() => undefined);
+    }
+    throw err;
+  }
+}
+
 async function getActivePrompt(campaignId: string, kind: "company_fit" | "title_fit") {
   const db = getDb();
-  const [row] = await db
-    .select()
-    .from(promptVersions)
-    .where(
-      and(
-        eq(promptVersions.campaignId, campaignId),
-        eq(promptVersions.kind, kind),
-        eq(promptVersions.isActive, true),
-      ),
-    )
-    .orderBy(desc(promptVersions.version))
-    .limit(1);
+  const [row] = await withDbRetry(() =>
+    db
+      .select()
+      .from(promptVersions)
+      .where(
+        and(
+          eq(promptVersions.campaignId, campaignId),
+          eq(promptVersions.kind, kind),
+          eq(promptVersions.isActive, true),
+        ),
+      )
+      .orderBy(desc(promptVersions.version))
+      .limit(1),
+  );
   return row ?? null;
 }
 
@@ -148,7 +194,9 @@ export async function runWorkerTick(
   const tickStart = Date.now();
   const llmClient = options?.llmClient ?? createLlmClient();
 
-  const [campaign] = await db.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
+  const [campaign] = await withDbRetry(() =>
+    db.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1),
+  );
 
   if (!campaign) {
     throw new Error("Campaign not found");
@@ -354,50 +402,37 @@ export async function runWorkerTick(
 
         await Promise.all(
           claimed.map((batch) =>
-            limit(async () => {
-              try {
-                await processCompanyFitBatch({
+            limit(() =>
+              runTrackedFitBatch(batch.id, () =>
+                processCompanyFitBatch({
                   campaignId,
                   batchIndex: batch.batchIndex,
                   itemKeys: batch.itemKeys,
                   promptBody: activePrompt.body,
                   promptVersion: activePrompt.version,
                   llmClient,
-                });
-                await db
-                  .update(processingBatches)
-                  .set({ status: "completed", lockedUntil: null, updatedAt: new Date() })
-                  .where(eq(processingBatches.id, batch.id));
-              } catch (err) {
-                await db
-                  .update(processingBatches)
-                  .set({
-                    status: "failed",
-                    lockedUntil: null,
-                    lastError: err instanceof Error ? err.message : String(err),
-                    updatedAt: new Date(),
-                  })
-                  .where(eq(processingBatches.id, batch.id));
-                throw err;
-              }
-            }),
+                }),
+              ),
+            ),
           ),
         );
 
-        await refreshCampaignStats(campaignId);
+        await withDbRetry(() => refreshCampaignStats(campaignId));
       }
 
       await recordStageTiming(campaignId, "company_fit", Date.now() - stageStart);
 
-      const remainingRes = await pool.query<{ cnt: number }>(
-        `
+      const remainingRes = await withDbRetry(() =>
+        pool.query<{ cnt: number }>(
+          `
         SELECT COUNT(*)::int AS cnt
         FROM processing_batches
         WHERE campaign_id = $1
           AND stage = 'company_fit'
           AND status IN ('pending', 'running')
         `,
-        [campaignId],
+          [campaignId],
+        ),
       );
 
       if ((remainingRes.rows[0]?.cnt ?? 0) === 0) {
@@ -490,50 +525,37 @@ export async function runWorkerTick(
 
         await Promise.all(
           claimed.map((batch) =>
-            limit(async () => {
-              try {
-                await processTitleFitBatch({
+            limit(() =>
+              runTrackedFitBatch(batch.id, () =>
+                processTitleFitBatch({
                   campaignId,
                   batchIndex: batch.batchIndex,
                   itemKeys: batch.itemKeys,
                   promptBody: activePrompt.body,
                   promptVersion: activePrompt.version,
                   llmClient,
-                });
-                await db
-                  .update(processingBatches)
-                  .set({ status: "completed", lockedUntil: null, updatedAt: new Date() })
-                  .where(eq(processingBatches.id, batch.id));
-              } catch (err) {
-                await db
-                  .update(processingBatches)
-                  .set({
-                    status: "failed",
-                    lockedUntil: null,
-                    lastError: err instanceof Error ? err.message : String(err),
-                    updatedAt: new Date(),
-                  })
-                  .where(eq(processingBatches.id, batch.id));
-                throw err;
-              }
-            }),
+                }),
+              ),
+            ),
           ),
         );
 
-        await refreshCampaignStats(campaignId);
+        await withDbRetry(() => refreshCampaignStats(campaignId));
       }
 
       await recordStageTiming(campaignId, "title_fit", Date.now() - stageStart);
 
-      const remainingRes = await pool.query<{ cnt: number }>(
-        `
+      const remainingRes = await withDbRetry(() =>
+        pool.query<{ cnt: number }>(
+          `
         SELECT COUNT(*)::int AS cnt
         FROM processing_batches
         WHERE campaign_id = $1
           AND stage = 'title_fit'
           AND status IN ('pending', 'running')
         `,
-        [campaignId],
+          [campaignId],
+        ),
       );
 
       if ((remainingRes.rows[0]?.cnt ?? 0) === 0) {
@@ -604,6 +626,20 @@ export async function runWorkerTick(
     };
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
+    if (isTransientDbError(err)) {
+      logger.warn("worker_tick_transient_db_error", {
+        campaignId,
+        stage: campaign.currentStage,
+        error: rawMsg,
+      });
+      return {
+        status: campaign.status,
+        currentStage: campaign.currentStage,
+        progressed: false,
+        shouldContinue: true,
+      };
+    }
+
     const safeMsg = rawMsg.includes("LLM_API_KEY")
       ? "LLM API key is missing or invalid. Check your server environment configuration."
       : `A processing batch failed (${campaign.currentStage}): completed batches are saved and you can retry or resume.`;
@@ -614,14 +650,16 @@ export async function runWorkerTick(
       error: rawMsg,
     });
 
-    await db
-      .update(campaigns)
-      .set({
-        status: "FAILED",
-        error: safeMsg,
-        updatedAt: new Date(),
-      })
-      .where(eq(campaigns.id, campaignId));
+    await withDbRetry(() =>
+      db
+        .update(campaigns)
+        .set({
+          status: "FAILED",
+          error: safeMsg,
+          updatedAt: new Date(),
+        })
+        .where(eq(campaigns.id, campaignId)),
+    );
 
     return {
       status: "FAILED",
@@ -635,7 +673,11 @@ export async function runWorkerTick(
 
 export async function triggerNextWorkerTick(campaignId: string): Promise<void> {
   const cfg = getConfig();
-  const baseUrl = cfg.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const explicitAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const platformUrl =
+    process.env.RENDER_EXTERNAL_URL?.trim() ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.trim()}` : undefined);
+  const baseUrl = (explicitAppUrl || platformUrl || cfg.NEXT_PUBLIC_APP_URL).replace(/\/$/, "");
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (cfg.CRON_SECRET) {
     headers["x-worker-secret"] = cfg.CRON_SECRET;
@@ -717,24 +759,33 @@ export async function prepareRetryFailed(campaignId: string): Promise<{ retriedS
   const companyErrs = errCounts.rows[0]?.company_errs ?? 0;
   const titleErrs = errCounts.rows[0]?.title_errs ?? 0;
 
+  const failedBatchRes = await pool.query<{ stage: string; cnt: number }>(
+    `SELECT stage, COUNT(*)::int AS cnt FROM processing_batches WHERE campaign_id = $1 AND status = 'failed' GROUP BY stage`,
+    [campaignId],
+  );
+  const failedCompanyBatches = failedBatchRes.rows.find((r) => r.stage === "company_fit")?.cnt ?? 0;
+  const failedTitleBatches = failedBatchRes.rows.find((r) => r.stage === "title_fit")?.cnt ?? 0;
+
   await pool.query(
     `UPDATE processing_batches SET status = 'pending', locked_until = NULL WHERE campaign_id = $1 AND status = 'failed'`,
     [campaignId],
   );
 
-  if (companyErrs > 0) {
-    await pool.query(
-      `
-      UPDATE leads
-      SET company_fit = NULL, company_fit_reason = NULL, status = 'imported'
-      WHERE campaign_id = $1 AND company_fit = 'error'
-      `,
-      [campaignId],
-    );
-    await pool.query(
-      `DELETE FROM processing_batches WHERE campaign_id = $1 AND stage = 'company_fit'`,
-      [campaignId],
-    );
+  if (companyErrs > 0 || failedCompanyBatches > 0) {
+    if (companyErrs > 0) {
+      await pool.query(
+        `
+        UPDATE leads
+        SET company_fit = NULL, company_fit_reason = NULL, status = 'imported'
+        WHERE campaign_id = $1 AND company_fit = 'error'
+        `,
+        [campaignId],
+      );
+      await pool.query(
+        `DELETE FROM processing_batches WHERE campaign_id = $1 AND stage = 'company_fit'`,
+        [campaignId],
+      );
+    }
     await pool.query(
       `UPDATE campaigns SET status = 'COMPANY_FIT', current_stage = 'company_fit', error = NULL, finished_at = NULL, updated_at = NOW() WHERE id = $1`,
       [campaignId],
@@ -743,19 +794,21 @@ export async function prepareRetryFailed(campaignId: string): Promise<{ retriedS
     return { retriedStage: "company_fit" };
   }
 
-  if (titleErrs > 0) {
-    await pool.query(
-      `
-      UPDATE leads
-      SET title_fit = NULL, title_fit_reason = NULL, status = 'imported'
-      WHERE campaign_id = $1 AND company_fit = 'fit' AND title_fit = 'error'
-      `,
-      [campaignId],
-    );
-    await pool.query(
-      `DELETE FROM processing_batches WHERE campaign_id = $1 AND stage = 'title_fit'`,
-      [campaignId],
-    );
+  if (titleErrs > 0 || failedTitleBatches > 0) {
+    if (titleErrs > 0) {
+      await pool.query(
+        `
+        UPDATE leads
+        SET title_fit = NULL, title_fit_reason = NULL, status = 'imported'
+        WHERE campaign_id = $1 AND company_fit = 'fit' AND title_fit = 'error'
+        `,
+        [campaignId],
+      );
+      await pool.query(
+        `DELETE FROM processing_batches WHERE campaign_id = $1 AND stage = 'title_fit'`,
+        [campaignId],
+      );
+    }
     await pool.query(
       `UPDATE campaigns SET status = 'TITLE_FIT', current_stage = 'title_fit', error = NULL, finished_at = NULL, updated_at = NOW() WHERE id = $1`,
       [campaignId],

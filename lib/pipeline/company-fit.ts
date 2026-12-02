@@ -1,7 +1,7 @@
 import { countryFitsRegions, headcountFitsRange, parseEmployeeCount } from "@/lib/clean/headcount";
 import { getPool } from "@/lib/db";
 import type { IcpSettings } from "@/lib/db/schema";
-import { fitBatchResponseSchema, type LlmClient } from "@/lib/llm/types";
+import { fitBatchResponseSchema, LlmError, type LlmClient } from "@/lib/llm/types";
 import { logger } from "@/lib/logger";
 import { hasCompanyEnrichment } from "./keys";
 
@@ -149,25 +149,31 @@ export async function prepareCompanyFitBatches(params: {
     );
   }
 
-  // 3. Create idempotent LLM batches for distinct companies passing deterministic gates
-  let batchIndex = 0;
+  // 3. Create idempotent LLM batches in one bulk UNNEST insert
+  const batchIndices: number[] = [];
+  const batchPayloads: string[] = [];
   for (let i = 0; i < llmKeys.length; i += params.batchSize) {
     const slice = llmKeys.slice(i, i + params.batchSize);
+    batchIndices.push(batchIndices.length);
+    batchPayloads.push(JSON.stringify(slice));
+  }
+
+  if (batchIndices.length > 0) {
     await pool.query(
       `
       INSERT INTO processing_batches (campaign_id, stage, batch_index, status, item_keys)
-      VALUES ($1, 'company_fit', $2, 'pending', $3::jsonb)
+      SELECT $1, 'company_fit', v.idx, 'pending', v.keys::jsonb
+      FROM UNNEST($2::int[], $3::text[]) AS v(idx, keys)
       ON CONFLICT (campaign_id, stage, batch_index) DO NOTHING
       `,
-      [params.campaignId, batchIndex, JSON.stringify(slice)],
+      [params.campaignId, batchIndices, batchPayloads],
     );
-    batchIndex++;
   }
 
   return {
     deterministicRejectedKeys: detKeys.length,
     cachedAppliedKeys: cacheApplied.rowCount ?? 0,
-    batchCount: batchIndex,
+    batchCount: batchIndices.length,
   };
 }
 
@@ -273,6 +279,9 @@ export async function processCompanyFitBatch(params: {
     try {
       await runBatchCall(toClassify);
     } catch (err) {
+      if (err instanceof LlmError) {
+        throw err;
+      }
       logger.warn("company_fit_batch_parse_error", {
         campaignId: params.campaignId,
         stage: "company_fit",
@@ -287,6 +296,9 @@ export async function processCompanyFitBatch(params: {
       try {
         await runBatchCall(missing);
       } catch (err) {
+        if (err instanceof LlmError) {
+          throw err;
+        }
         logger.error("company_fit_retry_failed", {
           campaignId: params.campaignId,
           stage: "company_fit",

@@ -47,9 +47,9 @@ export const generatedPromptsSchema = z.object({
   titleFitPrompt: z.string().min(80),
   settings: z.object({
     segmentName: z.string().min(1),
-    industry: z.string().min(1),
-    niche: z.string().min(1),
-    subNiche: z.string().min(1),
+    industry: z.string().default(""),
+    niche: z.string().default(""),
+    subNiche: z.string().default(""),
     headcountMin: z.number().int().min(1),
     headcountMax: z.number().int().min(1),
     allowedRegions: z.array(z.string().min(1)).min(1),

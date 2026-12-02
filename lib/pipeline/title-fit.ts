@@ -1,5 +1,5 @@
 import { getPool } from "@/lib/db";
-import { fitBatchResponseSchema, type LlmClient } from "@/lib/llm/types";
+import { fitBatchResponseSchema, LlmError, type LlmClient } from "@/lib/llm/types";
 import { logger } from "@/lib/logger";
 
 interface DistinctTitleCandidate {
@@ -63,23 +63,29 @@ export async function prepareTitleFitBatches(params: {
   );
 
   const keys = rows.map((r) => r.title_key);
-  let batchIndex = 0;
+  const batchIndices: number[] = [];
+  const batchPayloads: string[] = [];
   for (let i = 0; i < keys.length; i += params.batchSize) {
     const slice = keys.slice(i, i + params.batchSize);
+    batchIndices.push(batchIndices.length);
+    batchPayloads.push(JSON.stringify(slice));
+  }
+
+  if (batchIndices.length > 0) {
     await pool.query(
       `
       INSERT INTO processing_batches (campaign_id, stage, batch_index, status, item_keys)
-      VALUES ($1, 'title_fit', $2, 'pending', $3::jsonb)
+      SELECT $1, 'title_fit', v.idx, 'pending', v.keys::jsonb
+      FROM UNNEST($2::int[], $3::text[]) AS v(idx, keys)
       ON CONFLICT (campaign_id, stage, batch_index) DO NOTHING
       `,
-      [params.campaignId, batchIndex, JSON.stringify(slice)],
+      [params.campaignId, batchIndices, batchPayloads],
     );
-    batchIndex++;
   }
 
   return {
     cachedAppliedKeys: cacheApplied.rowCount ?? 0,
-    batchCount: batchIndex,
+    batchCount: batchIndices.length,
   };
 }
 
@@ -171,6 +177,9 @@ export async function processTitleFitBatch(params: {
     try {
       await runBatchCall(toClassify);
     } catch (err) {
+      if (err instanceof LlmError) {
+        throw err;
+      }
       logger.warn("title_fit_batch_parse_error", {
         campaignId: params.campaignId,
         stage: "title_fit",
@@ -184,6 +193,9 @@ export async function processTitleFitBatch(params: {
       try {
         await runBatchCall(missing);
       } catch (err) {
+        if (err instanceof LlmError) {
+          throw err;
+        }
         logger.error("title_fit_retry_failed", {
           campaignId: params.campaignId,
           stage: "title_fit",

@@ -93,7 +93,7 @@ export async function runPreprocessingStage(campaignId: string): Promise<Preproc
   );
 
   // 4. Precompute cleaned names, company/title keys, personal flag, and domain match tier in chunks
-  const CHUNK_SIZE = 2000;
+  const CHUNK_SIZE = 5000;
   let lastRowNumber = 0;
 
   while (true) {

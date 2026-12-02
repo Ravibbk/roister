@@ -10,15 +10,18 @@ import {
 } from "./types";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
-const MAX_HTTP_RETRIES = 3;
+const MAX_HTTP_RETRIES = 4;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function backoffWithJitter(attempt: number): number {
-  const base = Math.min(8000, 600 * Math.pow(2, attempt));
-  const jitter = Math.floor(Math.random() * 400);
+function backoffWithJitter(attempt: number, status?: number): number {
+  const isCapacityOrRate = status === 429 || status === 503;
+  const base = isCapacityOrRate
+    ? Math.min(30_000, 4_000 * Math.pow(2, attempt))
+    : Math.min(8_000, 600 * Math.pow(2, attempt));
+  const jitter = Math.floor(Math.random() * 800);
   return base + jitter;
 }
 
@@ -40,13 +43,17 @@ function parseJsonSafe(raw: string): unknown {
   } catch {
     const firstBrace = stripped.indexOf("{");
     const lastBrace = stripped.lastIndexOf("}");
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
-    }
     const firstBracket = stripped.indexOf("[");
     const lastBracket = stripped.lastIndexOf("]");
-    if (firstBracket !== -1 && lastBracket > firstBracket) {
+
+    const hasObj = firstBrace !== -1 && lastBrace > firstBrace;
+    const hasArr = firstBracket !== -1 && lastBracket > firstBracket;
+
+    if (hasArr && (!hasObj || firstBracket < firstBrace)) {
       return JSON.parse(stripped.slice(firstBracket, lastBracket + 1));
+    }
+    if (hasObj) {
+      return JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
     }
     throw new Error("Model response was not valid JSON");
   }
@@ -63,8 +70,9 @@ async function withRetries<T>(fn: () => Promise<T>): Promise<T> {
       if (!retryable || attempt === MAX_HTTP_RETRIES) {
         throw err;
       }
-      const delay = backoffWithJitter(attempt);
-      logger.warn("llm_retry", { attempt: attempt + 1, delayMs: delay });
+      const status = err instanceof LlmError ? err.status : undefined;
+      const delay = backoffWithJitter(attempt, status);
+      logger.warn("llm_retry", { attempt: attempt + 1, delayMs: delay, status });
       await sleep(delay);
     }
   }
@@ -86,7 +94,7 @@ class OpenAiCompatibleClient implements LlmClient {
 
   async generateJson<T>(
     options: LlmGenerateOptions,
-    schema: z.ZodType<T>,
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   ): Promise<LlmJsonResponse<T>> {
     if (!this.apiKey) {
       throw new LlmError("LLM_API_KEY is not configured", { retryable: false });
@@ -152,7 +160,7 @@ class GeminiClient implements LlmClient {
 
   async generateJson<T>(
     options: LlmGenerateOptions,
-    schema: z.ZodType<T>,
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   ): Promise<LlmJsonResponse<T>> {
     if (!this.apiKey) {
       throw new LlmError("LLM_API_KEY is not configured", { retryable: false });
@@ -168,16 +176,22 @@ class GeminiClient implements LlmClient {
           contents: [{ role: "user", parts: [{ text: options.userPrompt }] }],
           generationConfig: {
             temperature: options.temperature ?? 0,
-            maxOutputTokens: options.maxTokens ?? 4096,
+            maxOutputTokens: options.maxTokens ?? 8192,
             responseMimeType: "application/json",
+            ...(this.model.startsWith("gemini-2.5")
+              ? { thinkingConfig: { thinkingBudget: 0 } }
+              : {}),
           },
         }),
         signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
       });
 
       if (!res.ok) {
-        const retryable = res.status === 429 || res.status >= 500;
         const bodyText = await res.text().catch(() => "");
+        const isDailyQuota =
+          res.status === 429 &&
+          (bodyText.includes("PerDay") || bodyText.includes("requests per day"));
+        const retryable = (res.status === 429 && !isDailyQuota) || res.status >= 500;
         throw new LlmError(`Gemini HTTP ${res.status}: ${bodyText.slice(0, 200)}`, {
           status: res.status,
           retryable,
@@ -215,7 +229,7 @@ class AnthropicClient implements LlmClient {
 
   async generateJson<T>(
     options: LlmGenerateOptions,
-    schema: z.ZodType<T>,
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   ): Promise<LlmJsonResponse<T>> {
     if (!this.apiKey) {
       throw new LlmError("LLM_API_KEY is not configured", { retryable: false });
@@ -281,7 +295,7 @@ export class FakeLlmClient implements LlmClient {
 
   async generateJson<T>(
     options: LlmGenerateOptions,
-    schema: z.ZodType<T>,
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   ): Promise<LlmJsonResponse<T>> {
     this.calls++;
     const raw = this.handler(options);

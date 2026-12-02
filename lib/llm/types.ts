@@ -6,9 +6,21 @@ export const fitItemResultSchema = z.object({
   reason: z.string().min(1).max(200),
 });
 
-export const fitBatchResponseSchema = z.object({
-  results: z.array(fitItemResultSchema),
-});
+export const fitBatchResponseSchema = z.preprocess(
+  (val) => {
+    if (Array.isArray(val)) return { results: val };
+    if (val && typeof val === "object") {
+      const obj = val as Record<string, unknown>;
+      if (Array.isArray(obj.results)) return { results: obj.results };
+      if (Array.isArray(obj.items)) return { results: obj.items };
+      if (Array.isArray(obj.classifications)) return { results: obj.classifications };
+    }
+    return val;
+  },
+  z.object({
+    results: z.array(fitItemResultSchema),
+  }),
+);
 
 export type FitItemResult = z.infer<typeof fitItemResultSchema>;
 
@@ -40,7 +52,10 @@ export interface LlmGenerateOptions {
 export interface LlmClient {
   readonly provider: string;
   readonly model: string;
-  generateJson<T>(options: LlmGenerateOptions, schema: z.ZodType<T>): Promise<LlmJsonResponse<T>>;
+  generateJson<T>(
+    options: LlmGenerateOptions,
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  ): Promise<LlmJsonResponse<T>>;
 }
 
 export class LlmError extends Error {

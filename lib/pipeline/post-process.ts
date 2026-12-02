@@ -7,7 +7,7 @@ import type { CampaignStatsRow } from "./types";
 export async function runPostProcessingStage(campaignId: string): Promise<CampaignStatsRow> {
   const startedAt = Date.now();
   const pool = getPool();
-  const CHUNK_SIZE = 2000;
+  const CHUNK_SIZE = 5000;
   let lastRowNumber = 0;
 
   while (true) {
