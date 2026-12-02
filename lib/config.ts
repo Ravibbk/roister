@@ -28,8 +28,7 @@ export function getConfig(): AppConfig {
     MAX_CONCURRENT_BATCHES: process.env.MAX_CONCURRENT_BATCHES || 5,
     CRON_SECRET: process.env.CRON_SECRET || "",
     NEXT_PUBLIC_APP_URL:
-      process.env.NEXT_PUBLIC_APP_URL ||
-      (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000"),
+      process.env.NEXT_PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:3000",
     MAX_CAMPAIGN_ROWS: process.env.MAX_CAMPAIGN_ROWS || 50000,
   });
 }

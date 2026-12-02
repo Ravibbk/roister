@@ -674,9 +674,7 @@ export async function runWorkerTick(
 export async function triggerNextWorkerTick(campaignId: string): Promise<void> {
   const cfg = getConfig();
   const explicitAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  const platformUrl =
-    process.env.RENDER_EXTERNAL_URL?.trim() ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.trim()}` : undefined);
+  const platformUrl = process.env.RENDER_EXTERNAL_URL?.trim();
   const baseUrl = (explicitAppUrl || platformUrl || cfg.NEXT_PUBLIC_APP_URL).replace(/\/$/, "");
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (cfg.CRON_SECRET) {

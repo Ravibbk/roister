@@ -1,5 +1,4 @@
-# Roister Lead List Qualification        :  Live Link: https://roister.onrender.com
-
+# Roister Lead List Qualification : Live Link: https://roister.onrender.com
 
 We built a full-stack TypeScript web app that cleans and qualifies B2B lead lists against an Ideal Customer Profile (ICP) PDF. You upload a leads CSV and an ICP PDF, the app extracts targeting rules, scores companies and job titles in batches, runs email/domain/name checks, tracks every drop reason, and streams the final qualified list back out as a CSV.
 
@@ -68,7 +67,7 @@ flowchart LR
   Paused -->|"Resume clicked"| Pending
 ```
 
-- **Chunked browser uploads**: `PapaParse` runs in a Web Worker and uploads idempotent chunks keyed by `(campaign_id, chunk_index)`, keeping every request safely below Vercel's 4.5 MB limit.
+- **Chunked browser uploads**: `PapaParse` runs in a Web Worker and uploads idempotent chunks keyed by `(campaign_id, chunk_index)`, keeping every request compact (`<= 2.5 MB`) for reliable proxy and serverless uploads.
 - **Set-based SQL**: Cleaning, stats updates, and company/title fan-out run as bulk SQL (`ROW_NUMBER()`, `UNNEST`, `UPDATE ... FROM`) instead of per-row JS loops.
 - **Deduplication & Caching**: 28,501 cleaned leads collapsed to 1,201 unique companies (`~23.7x` reduction), saving 95%+ of LLM calls. Results are cached per `(campaign_id, key, prompt_version)` so re-runs and resumes never pay twice.
 - **Resilience**: Built-in `withDbRetry` handles transient socket resets, exponential backoff handles LLM `429`/`503` spikes, and unparseable model outputs are marked `error` (never hidden as `no_fit`) for **Retry failed**.
@@ -152,23 +151,15 @@ npm run eval:titles
 | `NEXT_PUBLIC_APP_URL`    | Public deployment URL for worker self-triggering                          |
 | `MAX_CAMPAIGN_ROWS`      | Per-campaign row limit guard (default `50000`)                            |
 
-## Deployment (Vercel or Render)
+## Deployment (Render)
 
-### Option 1: Vercel
-
-1. Import this public GitHub repo in Vercel.
-2. Add all variables from `.env.example` in Production Environment Variables.
-3. Ensure Deployment Protection is disabled so the URL stays public (`vercel.json` runs hourly `/api/cron/rescue` as a fallback while worker self-triggers and UI polling drive live progress).
-
-### Option 2: Render (Node Web Service)
-
-1. Connect this public GitHub repo as a **Web Service** on Render.
+1. Connect this public GitHub repo as a **Web Service** on Render (`Node`).
 2. Build Command: `npm install && npm run db:migrate && npm run build`
 3. Start Command: `npm run start`
-4. Add all variables from `.env.example` (`RENDER_EXTERNAL_URL` is auto-detected if `NEXT_PUBLIC_APP_URL` is omitted).
+4. Add all environment variables from `.env.example` (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `CRON_SECRET`, `MAX_CAMPAIGN_ROWS`, and `NEXT_PUBLIC_APP_URL`; `RENDER_EXTERNAL_URL` is auto-detected if `NEXT_PUBLIC_APP_URL` is omitted).
 
 ## Known Limitations
 
-- Vercel Hobby restricts cron frequency to hourly/daily, so live processing relies primarily on worker self-triggering and 2-second tab-visible UI polling, with `/api/cron/rescue` as a safety net.
+- Stalled-job recovery relies on worker self-triggering and 2-second tab-visible UI polling, with `/api/cron/rescue` available as a scheduled cron hook.
 - Single campaigns above `50,000` rows are blocked by `MAX_CAMPAIGN_ROWS` unless raised via env.
 - Raw CSV bytes are not stored in separate blob storage; CSV downloads in the Files tab stream from the persisted `leads` rows.

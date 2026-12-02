@@ -8,7 +8,7 @@ declare global {
 }
 
 export function buildPgPoolConfig(connectionString: string, max = 10): PoolConfig {
-  const useResilientSocket = !process.env.VERCEL;
+  const useResilientSocket = !process.env.RENDER;
   const config: PoolConfig = {
     connectionString,
     max,
