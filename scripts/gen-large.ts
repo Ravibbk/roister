@@ -65,12 +65,12 @@ function main() {
       } else if (mod === 4) {
         // 1% duplicate emails (case variants)
         row = { ...enrichedRows[0]! };
-        row["Email"] = i % 2 === 0 ? "YEV@TERASKY.COM" : "yev@terasky.com";
+        row["Email"] = Math.floor(i / 100) % 2 === 0 ? "YEV@TERASKY.COM" : "yev@terasky.com";
       } else {
         // Varied company + email + title so distinct companies scale realistically (~1,200 companies per 30k rows)
-        const base = enrichedRows[i % enrichedRows.length]!;
-        row = { ...base };
         const companyBucket = Math.floor(i / 25);
+        const base = enrichedRows[companyBucket % enrichedRows.length]!;
+        row = { ...base };
         const origDomain = (base["Email"]?.split("@")[1] ?? "example.com").toLowerCase();
         const domainParts = origDomain.split(".");
         const newDomain = `${domainParts[0] ?? "co"}-${companyBucket}.${domainParts.slice(1).join(".") || "com"}`;

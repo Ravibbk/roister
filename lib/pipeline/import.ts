@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getConfig } from "@/lib/config";
-import { getDb, getPool } from "@/lib/db";
+import { getDb, getPool, withDbRetry } from "@/lib/db";
 import { importChunks, importErrors } from "@/lib/db/schema";
 import { logger } from "@/lib/logger";
 
@@ -52,9 +52,11 @@ export async function ingestImportChunk(
   const pool = getPool();
   const db = getDb();
 
-  const countRes = await pool.query<{ total: number }>(
-    `SELECT COALESCE(total_imported, 0)::int AS total FROM campaign_stats WHERE campaign_id = $1`,
-    [campaignId],
+  const countRes = await withDbRetry(() =>
+    pool.query<{ total: number }>(
+      `SELECT COALESCE(total_imported, 0)::int AS total FROM campaign_stats WHERE campaign_id = $1`,
+      [campaignId],
+    ),
   );
   const currentTotal = countRes.rows[0]?.total ?? 0;
   if (currentTotal + payload.rows.length > cfg.MAX_CAMPAIGN_ROWS) {
@@ -63,19 +65,15 @@ export async function ingestImportChunk(
     );
   }
 
-  // Idempotent gate on (campaign_id, chunk_index)
-  const insertedChunk = await db
-    .insert(importChunks)
-    .values({
-      campaignId,
-      chunkIndex: payload.chunkIndex,
-      rowCount: payload.rows.length,
-      errorCount: payload.errors.length,
-    })
-    .onConflictDoNothing({ target: [importChunks.campaignId, importChunks.chunkIndex] })
-    .returning({ id: importChunks.id });
+  // Check if this chunk was already completed before doing any inserts
+  const existingChunk = await withDbRetry(() =>
+    pool.query<{ id: string }>(
+      `SELECT id FROM import_chunks WHERE campaign_id = $1 AND chunk_index = $2 LIMIT 1`,
+      [campaignId, payload.chunkIndex],
+    ),
+  );
 
-  if (insertedChunk.length === 0) {
+  if (existingChunk.rows.length > 0) {
     logger.info("import_chunk_duplicate", {
       campaignId,
       stage: "import",
@@ -134,8 +132,9 @@ export async function ingestImportChunk(
       rawLinkedin.push(r.linkedin);
     }
 
-    await pool.query(
-      `
+    await withDbRetry(() =>
+      pool.query(
+        `
       INSERT INTO leads (
         campaign_id,
         row_number,
@@ -236,31 +235,32 @@ export async function ingestImportChunk(
       )
       ON CONFLICT (campaign_id, row_number) DO NOTHING
       `,
-      [
-        campaignId,
-        rowNumbers,
-        rawEmail,
-        rawFirstName,
-        rawLastName,
-        rawFullName,
-        rawTitle,
-        rawCompanyName,
-        rawCompanyWebsite,
-        rawCompanyEmployeeCount,
-        rawCompanySize,
-        rawCompanyIndustry,
-        rawCompanyIndustryTags,
-        rawCompanyProductsServices,
-        rawCompanyDescription,
-        rawCompanySeoDescription,
-        rawCountry,
-        rawCompanyCountry,
-        rawSeniority,
-        rawDepartment,
-        rawDomainSettings,
-        rawBusinessStatus,
-        rawLinkedin,
-      ],
+        [
+          campaignId,
+          rowNumbers,
+          rawEmail,
+          rawFirstName,
+          rawLastName,
+          rawFullName,
+          rawTitle,
+          rawCompanyName,
+          rawCompanyWebsite,
+          rawCompanyEmployeeCount,
+          rawCompanySize,
+          rawCompanyIndustry,
+          rawCompanyIndustryTags,
+          rawCompanyProductsServices,
+          rawCompanyDescription,
+          rawCompanySeoDescription,
+          rawCountry,
+          rawCompanyCountry,
+          rawSeniority,
+          rawDepartment,
+          rawDomainSettings,
+          rawBusinessStatus,
+          rawLinkedin,
+        ],
+      ),
     );
   }
 
@@ -268,29 +268,48 @@ export async function ingestImportChunk(
     const SUB_BATCH_SIZE = 1000;
     for (let i = 0; i < payload.errors.length; i += SUB_BATCH_SIZE) {
       const slice = payload.errors.slice(i, i + SUB_BATCH_SIZE);
-      await db.insert(importErrors).values(
-        slice.map((e) => ({
-          campaignId,
-          rowNumber: e.rowNumber,
-          message: e.message,
-          rawLine: e.rawLine.slice(0, 1000),
-        })),
+      await withDbRetry(() =>
+        db.insert(importErrors).values(
+          slice.map((e) => ({
+            campaignId,
+            rowNumber: e.rowNumber,
+            message: e.message,
+            rawLine: e.rawLine.slice(0, 1000),
+          })),
+        ),
       );
     }
   }
 
-  await pool.query(
-    `
-    INSERT INTO campaign_stats (campaign_id, total_imported, import_error_count, updated_at)
-    VALUES ($1, $2, $3, NOW())
-    ON CONFLICT (campaign_id) DO UPDATE
-    SET
-      total_imported = campaign_stats.total_imported + EXCLUDED.total_imported,
-      import_error_count = campaign_stats.import_error_count + EXCLUDED.import_error_count,
-      updated_at = NOW()
-    `,
-    [campaignId, payload.rows.length, payload.errors.length],
+  const insertedChunk = await withDbRetry(() =>
+    db
+      .insert(importChunks)
+      .values({
+        campaignId,
+        chunkIndex: payload.chunkIndex,
+        rowCount: payload.rows.length,
+        errorCount: payload.errors.length,
+      })
+      .onConflictDoNothing({ target: [importChunks.campaignId, importChunks.chunkIndex] })
+      .returning({ id: importChunks.id }),
   );
+
+  if (insertedChunk.length > 0) {
+    await withDbRetry(() =>
+      pool.query(
+        `
+      INSERT INTO campaign_stats (campaign_id, total_imported, import_error_count, updated_at)
+      VALUES ($1, $2, $3, NOW())
+      ON CONFLICT (campaign_id) DO UPDATE
+      SET
+        total_imported = campaign_stats.total_imported + EXCLUDED.total_imported,
+        import_error_count = campaign_stats.import_error_count + EXCLUDED.import_error_count,
+        updated_at = NOW()
+      `,
+        [campaignId, payload.rows.length, payload.errors.length],
+      ),
+    );
+  }
 
   logger.info("import_chunk_ingested", {
     campaignId,

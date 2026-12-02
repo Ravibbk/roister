@@ -1,10 +1,11 @@
-import { getPool } from "@/lib/db";
+import { getPool, withDbRetry } from "@/lib/db";
 import type { CampaignStatsRow } from "./types";
 
 export async function refreshCampaignStats(campaignId: string): Promise<CampaignStatsRow> {
   const pool = getPool();
-  const { rows } = await pool.query<CampaignStatsRow>(
-    `
+  const { rows } = await withDbRetry(() =>
+    pool.query<CampaignStatsRow>(
+      `
     WITH lead_agg AS (
       SELECT
         COUNT(*)::int AS total_imported,
@@ -155,7 +156,8 @@ export async function refreshCampaignStats(campaignId: string): Promise<Campaign
       import_error_count AS "importErrorCount",
       model_error_count AS "modelErrorCount"
     `,
-    [campaignId],
+      [campaignId],
+    ),
   );
 
   return rows[0]!;
